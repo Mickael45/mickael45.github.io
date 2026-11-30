@@ -1,0 +1,361 @@
+<!doctype html>
+<!--
+  The signing page for remote orders (auto-loop DESIGN.md "Remote orders"). It is served from its own origin, outside
+  Cloudflare (GitHub Pages), so the hub that queues orders can never change what this page shows or what the passkey
+  signs: what you read here is exactly the bytes that are signed. One file, no dependencies, nothing loaded from
+  anywhere else. Kept in loop-control/signer/ for review; deploy it as index.html at the root of its own Pages site.
+
+  #sign=<b64url order>&back=<board url>&to=<board page>      shows the order, signs it with a passkey, goes back with
+                                                              #signed=<b64url bundle>&to=...
+  #register=<email>&back=...&to=...                          makes a passkey for this site, shows its fingerprint, goes
+                                                              back with #registered=<b64url {id, spki, bs, device}>&to=...
+  The passkeys' rpId is this page's host: auto-loop config orders.signerOrigin and orders.rpId name it.
+-->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="referrer" content="no-referrer" />
+		<meta name="robots" content="noindex, nofollow" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Z8md9lQOJ2t54gxfT1XjdOAPZiZQCKCGu0hv7uJcVnk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<title>Sign an order</title>
+		<style>
+			:root {
+				--bg: #f3f5f8;
+				--panel: #fff;
+				--ink: #151a22;
+				--muted: #5b6575;
+				--line: #dde2ea;
+				--accent: #2563c9;
+				--bad: #b3261e;
+				--bad-bg: #fbe5e3;
+				--ok: #1d7f49;
+				--ok-bg: #e0f2e8;
+				color-scheme: light dark;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #0f1319;
+					--panel: #171c24;
+					--ink: #e6e9ef;
+					--muted: #9aa4b5;
+					--line: #2a313d;
+					--accent: #6b9cf0;
+					--bad: #f08a80;
+					--bad-bg: #3a1d1b;
+					--ok: #6fcf97;
+					--ok-bg: #16301f;
+				}
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--ink);
+				font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+			}
+			main {
+				max-width: 560px;
+				margin: 0 auto;
+				padding: 24px 16px 48px;
+			}
+			h1 {
+				font-size: 20px;
+				margin: 0 0 4px;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--line);
+				border-radius: 12px;
+				padding: 16px;
+				margin-top: 16px;
+			}
+			.what {
+				font-size: 26px;
+				font-weight: 650;
+				margin: 0;
+			}
+			dl {
+				display: grid;
+				grid-template-columns: max-content minmax(0, 1fr);
+				gap: 6px 14px;
+				margin: 12px 0 0;
+			}
+			dt {
+				color: var(--muted);
+			}
+			dd {
+				margin: 0;
+				overflow-wrap: anywhere;
+			}
+			.mono {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			}
+			.warn {
+				background: var(--bad-bg);
+				color: var(--bad);
+				border-radius: 8px;
+				padding: 10px 12px;
+				margin-top: 12px;
+			}
+			.okbox {
+				background: var(--ok-bg);
+				color: var(--ok);
+				border-radius: 8px;
+				padding: 10px 12px;
+				margin-top: 12px;
+			}
+			.fp {
+				font: 600 28px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				letter-spacing: 0.04em;
+				margin: 8px 0;
+				overflow-wrap: anywhere;
+			}
+			.btns {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px;
+				margin-top: 16px;
+			}
+			button {
+				font: inherit;
+				padding: 10px 18px;
+				border-radius: 9px;
+				border: 1px solid var(--line);
+				background: var(--panel);
+				color: var(--ink);
+				cursor: pointer;
+			}
+			button.primary {
+				background: var(--accent);
+				border-color: var(--accent);
+				color: #fff;
+			}
+			button:disabled {
+				opacity: 0.5;
+				cursor: not-allowed;
+			}
+			.muted {
+				color: var(--muted);
+			}
+			details {
+				margin-top: 12px;
+			}
+			pre {
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+				font-size: 12px;
+				margin: 6px 0 0;
+			}
+		</style>
+	</head>
+	<body>
+		<main id="root"><p class="muted">Loading…</p></main>
+		<script>
+			"use strict";
+			// The boards this page may hand a signed order or a key back to. Anything else: the page signs nothing.
+			const BOARDS = ["https://loops.corsica-fuel.com/"];
+			const ACTIONS = {
+				stop: { title: "Stop the loop", scope: "project", kind: "brake", what: "Sets STOP on this loop: the round in flight finishes, no new round starts until someone resumes it at the terminal." },
+				pause: { title: "Pause the loop", scope: "project", kind: "brake", what: "Sets PAUSE on this loop: no new round starts until it is resumed." },
+				"round-now": { title: "Run a round now", scope: "project", kind: "accelerator", what: "Starts this loop's next round now instead of waiting for its timer." },
+				lockdown: { title: "LOCKDOWN this machine", scope: "machine", kind: "brake", what: "Stops every remote order on this machine, from every key including this one, until someone runs ctl orders on at its own terminal. Use it if a device with a passkey is lost or stolen." },
+				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
+			};
+
+			// framed by another page (clickjacking): show nothing, do nothing
+			if (window.top !== window.self) {
+				document.documentElement.replaceChildren();
+				throw new Error("framed");
+			}
+
+			const root = document.getElementById("root");
+			function h(tag, attrs, ...kids) {
+				const [t, ...cls] = tag.split(".");
+				const el = document.createElement(t);
+				if (cls.length) el.className = cls.join(" ");
+				for (const [k, v] of Object.entries(attrs || {})) {
+					if (v == null || v === false) continue;
+					if (k === "onclick") el.addEventListener("click", v);
+					else el.setAttribute(k, v === true ? "" : String(v));
+				}
+				for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+				return el;
+			}
+			const show = (...kids) => root.replaceChildren(...kids.filter(Boolean));
+			const fail = (text) => show(h("h1", {}, "Nothing to sign"), h("div.warn", {}, text));
+
+			const b64url = (bytes) => {
+				let s = "";
+				for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+				return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+			};
+			const unb64url = (s) => {
+				if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) return null;
+				const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+				const out = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+				return b64url(out) === s ? out : null;
+			};
+			const sha256 = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+			const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+			const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+			function base32(buf) {
+				let bits = 0, value = 0, out = "";
+				for (const byte of buf) {
+					value = ((value << 8) | byte) & 0xffff;
+					bits += 8;
+					while (bits >= 5) {
+						out += B32[(value >>> (bits - 5)) & 31];
+						bits -= 5;
+					}
+				}
+				if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+				return out;
+			}
+			// as auto-loop lib/orders/core.mjs fingerprint: what ctl orders-trust add --code compares
+			const fingerprint = async (spki) => base32(await sha256(spki)).slice(0, 16).match(/.{4}/g).join("-");
+
+			// as core.mjs canonicalOrder: the only form a runner accepts
+			function canonical(o) {
+				if (typeof o !== "object" || o === null || Array.isArray(o) || typeof o.args !== "object" || o.args === null || Array.isArray(o.args)) return null;
+				const args = {};
+				for (const k of Object.keys(o.args).sort()) {
+					if (typeof o.args[k] !== "string") return null;
+					args[k] = o.args[k];
+				}
+				return JSON.stringify({ v: o.v, runner: o.runner, machine: o.machine, project: o.project, action: o.action, args, nonce: o.nonce, iat: o.iat, exp: o.exp });
+			}
+
+			const q = new URLSearchParams(location.hash.slice(1));
+			// the fragment is read once, then dropped from the address bar and the history
+			history.replaceState(null, "", location.pathname);
+			const back = q.get("back");
+			const to = q.get("to") || "#overview";
+			const backOk = typeof back === "string" && BOARDS.includes(back);
+			const goBack = (frag) => location.replace(`${back}#${frag}&to=${encodeURIComponent(/^#[A-Za-z0-9/%._-]*$/.test(to) ? to : "#overview")}`);
+			const when = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+			const dur = (s) => (s < 120 ? `${s} seconds` : s < 7200 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
+
+			async function signFlow(b64) {
+				const bytes = unb64url(b64);
+				if (!bytes || bytes.length > 2048) return fail("The link holds no readable order.");
+				let text, o;
+				try {
+					text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+					o = JSON.parse(text);
+				} catch {
+					return fail("The link holds no readable order.");
+				}
+				// anything but the one canonical form could read differently on the runner: refused here already
+				if (canonical(o) !== text || o.v !== 1) return fail("This order is not in the form a runner accepts: it was not made by the board.");
+				const act = ACTIONS[o.action];
+				if (!act) return fail(`Unknown action "${o.action}": no runner takes it.`);
+				if (!backOk) return fail(`This page only hands orders back to ${BOARDS.join(", ")}. The link asked for ${back || "nowhere"}.`);
+				const nowS = Math.floor(Date.now() / 1000);
+				const hash = hex(await sha256(bytes));
+				const late = nowS > o.exp;
+				const skew = Math.abs(o.iat - nowS) > 300;
+				const danger = o.action === "lockdown" || o.action === "revoke-key";
+				const btn = h("button.primary", { onclick: () => doSign(bytes, btn), disabled: late }, "Sign with my passkey");
+				show(
+					h("h1", {}, "Sign an order"),
+					h("p.muted", {}, "Read it: your passkey signs exactly this, and the machine named here checks it before doing anything."),
+					h("section.panel", {},
+						h("p.what", {}, act.title),
+						h("p", {}, act.what),
+						h("dl", {},
+							h("dt", {}, "Machine"), h("dd.mono", {}, o.machine),
+							act.scope === "project" ? [h("dt", {}, "Loop"), h("dd.mono", {}, o.project ?? "-")] : null,
+							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k), h("dd.mono", {}, v)]),
+							h("dt", {}, "Valid"), h("dd", {}, `${when(o.iat)} to ${when(o.exp)} (${dur(o.exp - o.iat)})`),
+							h("dt", {}, "Runner id"), h("dd.mono", {}, o.runner),
+							h("dt", {}, "Order"), h("dd.mono", {}, hash.slice(0, 12)),
+						),
+						danger ? h("div.warn", {}, o.action === "lockdown" ? "Only someone at this machine's terminal can undo a lockdown." : "Check the key: revoking your own leaves you with your other devices only.") : null,
+						late ? h("div.warn", {}, "This order has expired: go back and ask again.") : null,
+						skew && !late ? h("div.warn", {}, "This order's time is more than 5 minutes off this device's clock: check the clock, or go back and ask again.") : null,
+						h("div.btns", {}, btn, h("button", { onclick: () => goBack("cancelled=1") }, "Cancel")),
+						h("details", {}, h("summary", {}, "The exact bytes signed"), h("pre.mono", {}, text)),
+					),
+				);
+			}
+
+			async function doSign(bytes, btn) {
+				btn.disabled = true;
+				try {
+					const cred = await navigator.credentials.get({
+						publicKey: { challenge: await sha256(bytes), rpId: location.hostname, userVerification: "required", timeout: 120000 },
+					});
+					const r = cred.response;
+					const bundle = JSON.stringify({ order: b64url(bytes), id: b64url(cred.rawId), ad: b64url(r.authenticatorData), cd: b64url(r.clientDataJSON), sig: b64url(r.signature) });
+					goBack(`signed=${b64url(new TextEncoder().encode(bundle))}`);
+				} catch (e) {
+					btn.disabled = false;
+					root.append(h("div.warn", {}, `Not signed: ${e && e.name === "NotAllowedError" ? "cancelled, or no passkey for this site on this device" : (e && e.message) || "the passkey refused"}.`));
+				}
+			}
+
+			async function registerFlow(email) {
+				if (!backOk) return fail(`This page only hands keys back to ${BOARDS.join(", ")}.`);
+				const btn = h("button.primary", { onclick: () => doRegister(email, btn) }, "Make a passkey on this device");
+				show(
+					h("h1", {}, "Register this device"),
+					h("section.panel", {},
+						h("p", {}, "This makes a passkey for remote orders, kept by this device (or its password manager). The machines do not trust it yet: you then add it at each machine's terminal, comparing the code shown next."),
+						h("div.btns", {}, btn, h("button", { onclick: () => goBack("cancelled=1") }, "Cancel")),
+					),
+				);
+			}
+
+			function deviceName() {
+				const ua = navigator.userAgent;
+				const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "device";
+				const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "browser";
+				return `${os}, ${br}`;
+			}
+
+			async function doRegister(email, btn) {
+				btn.disabled = true;
+				try {
+					const cred = await navigator.credentials.create({
+						publicKey: {
+							rp: { id: location.hostname, name: "Loop orders" },
+							user: { id: crypto.getRandomValues(new Uint8Array(16)), name: email || "loop-orders", displayName: email ? `${email} (loop orders)` : "Loop orders" },
+							challenge: crypto.getRandomValues(new Uint8Array(32)),
+							pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+							authenticatorSelection: { residentKey: "required", userVerification: "required" },
+							attestation: "none",
+							timeout: 120000,
+						},
+					});
+					const r = cred.response;
+					const spki = typeof r.getPublicKey === "function" ? r.getPublicKey() : null;
+					if (!spki || r.getPublicKeyAlgorithm() !== -7) throw new Error("this browser did not give a P-256 public key");
+					const ad = new Uint8Array(r.getAuthenticatorData());
+					const bs = (ad[32] & 0x10) !== 0;
+					const fp = await fingerprint(spki);
+					const reg = JSON.stringify({ id: b64url(cred.rawId), spki: b64url(spki), bs, device: deviceName() });
+					show(
+						h("h1", {}, "Passkey made"),
+						h("section.panel", {},
+							h("p", {}, "Its code. At each machine's terminal you will type it, and the machine refuses the key if the hub hands it a different one:"),
+							h("p.fp", {}, fp),
+							h("div.okbox", {}, bs ? "This passkey syncs (iCloud Keychain, Google Password Manager…): your other devices on that account can sign too." : "This passkey stays on this device."),
+							h("div.btns", {}, h("button.primary", { onclick: () => goBack(`registered=${b64url(new TextEncoder().encode(reg))}`) }, "Back to the board")),
+						),
+					);
+				} catch (e) {
+					btn.disabled = false;
+					root.append(h("div.warn", {}, `No passkey made: ${(e && e.message) || "refused"}.`));
+				}
+			}
+
+			if (!window.PublicKeyCredential) fail("This browser has no passkeys (WebAuthn).");
+			else if (q.has("sign")) signFlow(q.get("sign"));
+			else if (q.has("register")) registerFlow(q.get("register"));
+			else show(h("h1", {}, "Sign an order"), h("p.muted", {}, "Open this page from the board's buttons."));
+		</script>
+	</body>
+</html>
