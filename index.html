@@ -1,23 +1,11 @@
 <!doctype html>
-<!--
-  The signing page for remote orders (auto-loop DESIGN.md "Remote orders"). It is served from its own origin, outside
-  Cloudflare (GitHub Pages), so the hub that queues orders can never change what this page shows or what the passkey
-  signs: what you read here is exactly the bytes that are signed. One file, no dependencies, nothing loaded from
-  anywhere else. Kept in loop-control/signer/ for review; deploy it as index.html at the root of its own Pages site.
-
-  #sign=<b64url order>&back=<board url>&to=<board page>      shows the order, signs it with a passkey, goes back with
-                                                              #signed=<b64url bundle>&to=...
-  #register=<email>&back=...&to=...                          makes a passkey for this site, shows its fingerprint, goes
-                                                              back with #registered=<b64url {id, spki, bs, device}>&to=...
-  The passkeys' rpId is this page's host: auto-loop config orders.signerOrigin and orders.rpId name it.
--->
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex, nofollow" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Z8md9lQOJ2t54gxfT1XjdOAPZiZQCKCGu0hv7uJcVnk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4mplA5q6MSqECKRDoHQDdVTAXVykIgCSfafUbFXY8/g='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 		<title>Sign an order</title>
 		<style>
 			:root {
@@ -155,8 +143,7 @@
 		<main id="root"><p class="muted">Loading…</p></main>
 		<script>
 			"use strict";
-			// The boards this page may hand a signed order or a key back to. Anything else: the page signs nothing.
-			const BOARDS = ["https://loops.corsica-fuel.com/"];
+			const BOARDS = ["https://loop-live.ml-bcd-labs.workers.dev/"];
 			const ACTIONS = {
 				stop: { title: "Stop the loop", scope: "project", kind: "brake", what: "Sets STOP on this loop: the round in flight finishes, no new round starts until someone resumes it at the terminal." },
 				pause: { title: "Pause the loop", scope: "project", kind: "brake", what: "Sets PAUSE on this loop: no new round starts until it is resumed." },
@@ -165,7 +152,6 @@
 				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
 			};
 
-			// framed by another page (clickjacking): show nothing, do nothing
 			if (window.top !== window.self) {
 				document.documentElement.replaceChildren();
 				throw new Error("framed");
@@ -214,10 +200,8 @@
 				if (bits > 0) out += B32[(value << (5 - bits)) & 31];
 				return out;
 			}
-			// as auto-loop lib/orders/core.mjs fingerprint: what ctl orders-trust add --code compares
 			const fingerprint = async (spki) => base32(await sha256(spki)).slice(0, 16).match(/.{4}/g).join("-");
 
-			// as core.mjs canonicalOrder: the only form a runner accepts
 			function canonical(o) {
 				if (typeof o !== "object" || o === null || Array.isArray(o) || typeof o.args !== "object" || o.args === null || Array.isArray(o.args)) return null;
 				const args = {};
@@ -229,7 +213,6 @@
 			}
 
 			const q = new URLSearchParams(location.hash.slice(1));
-			// the fragment is read once, then dropped from the address bar and the history
 			history.replaceState(null, "", location.pathname);
 			const back = q.get("back");
 			const to = q.get("to") || "#overview";
@@ -248,7 +231,6 @@
 				} catch {
 					return fail("The link holds no readable order.");
 				}
-				// anything but the one canonical form could read differently on the runner: refused here already
 				if (canonical(o) !== text || o.v !== 1) return fail("This order is not in the form a runner accepts: it was not made by the board.");
 				const act = ACTIONS[o.action];
 				if (!act) return fail(`Unknown action "${o.action}": no runner takes it.`);
