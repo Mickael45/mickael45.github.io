@@ -5,7 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex, nofollow" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4mplA5q6MSqECKRDoHQDdVTAXVykIgCSfafUbFXY8/g='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yH4ybTC7CmP/vQGqGkcXowtkmA5mBJrDP1wb9k/FQUk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 		<title>Sign an order</title>
 		<style>
 			:root {
@@ -148,6 +148,7 @@
 				stop: { title: "Stop the loop", scope: "project", kind: "brake", what: "Sets STOP on this loop: the round in flight finishes, no new round starts until someone resumes it at the terminal." },
 				pause: { title: "Pause the loop", scope: "project", kind: "brake", what: "Sets PAUSE on this loop: no new round starts until it is resumed." },
 				"round-now": { title: "Run a round now", scope: "project", kind: "accelerator", what: "Starts this loop's next round now instead of waiting for its timer." },
+				"round-now-all": { title: "Run all loops now", scope: "machine", kind: "accelerator", what: "Starts the next round of every loop on this machine now. A loop that is stopped, paused, or had a round less than 10 minutes ago is skipped; the others start." },
 				lockdown: { title: "LOCKDOWN this machine", scope: "machine", kind: "brake", what: "Stops every remote order on this machine, from every key including this one, until someone runs ctl orders on at its own terminal. Use it if a device with a passkey is lost or stolen." },
 				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
 			};
