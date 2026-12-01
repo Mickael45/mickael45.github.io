@@ -5,7 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex, nofollow" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yH4ybTC7CmP/vQGqGkcXowtkmA5mBJrDP1wb9k/FQUk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gSNbZs7UDEvE8xXB1gbIjIEYRYPhtgwlN8qq8eTQEU='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 		<title>Sign an order</title>
 		<style>
 			:root {
@@ -147,8 +147,12 @@
 			const ACTIONS = {
 				stop: { title: "Stop the loop", scope: "project", kind: "brake", what: "Sets STOP on this loop: the round in flight finishes, no new round starts until someone resumes it at the terminal." },
 				pause: { title: "Pause the loop", scope: "project", kind: "brake", what: "Sets PAUSE on this loop: no new round starts until it is resumed." },
-				"round-now": { title: "Run a round now", scope: "project", kind: "accelerator", what: "Starts this loop's next round now instead of waiting for its timer." },
-				"round-now-all": { title: "Run all loops now", scope: "machine", kind: "accelerator", what: "Starts the next round of every loop on this machine now. A loop that is stopped, paused, or had a round less than 10 minutes ago is skipped; the others start." },
+				"round-now": { title: "Run a round now", scope: "project", kind: "accelerator", what: "Checks this loop now (the tree, the open PRs, the runs) instead of waiting for its next check. A round starts only if there is work for it. Nothing happens while a round already runs." },
+				"round-now-all": { title: "Run all loops now", scope: "machine", kind: "accelerator", what: "Checks every loop on this machine now. Each one starts a round only if there is work for it. A loop that is stopped, paused or already running a round is skipped." },
+				"slots-down": { title: "Lower a slot", scope: "project", kind: "brake", what: "Lowers one of this loop's slots to the value below. The next dispatch uses it; jobs already running are not stopped." },
+				"slots-up": { title: "Raise a slot", scope: "project", kind: "accelerator", what: "Raises one of this loop's slots to the value below. The next dispatch uses it." },
+				"machine-slots-down": { title: "Lower a machine slot", scope: "machine", kind: "brake", what: "Lowers this machine's cap across all its loops to the value below. Jobs already running are not stopped." },
+				"machine-slots-up": { title: "Raise a machine slot", scope: "machine", kind: "accelerator", what: "Raises this machine's cap across all its loops to the value below." },
 				lockdown: { title: "LOCKDOWN this machine", scope: "machine", kind: "brake", what: "Stops every remote order on this machine, from every key including this one, until someone runs ctl orders on at its own terminal. Use it if a device with a passkey is lost or stolen." },
 				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
 			};
@@ -251,7 +255,7 @@
 						h("dl", {},
 							h("dt", {}, "Machine"), h("dd.mono", {}, o.machine),
 							act.scope === "project" ? [h("dt", {}, "Loop"), h("dd.mono", {}, o.project ?? "-")] : null,
-							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k), h("dd.mono", {}, v)]),
+							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k === "slot" ? "Slot" : k === "value" ? "New value" : k), h("dd.mono", {}, v)]),
 							h("dt", {}, "Valid"), h("dd", {}, `${when(o.iat)} to ${when(o.exp)} (${dur(o.exp - o.iat)})`),
 							h("dt", {}, "Runner id"), h("dd.mono", {}, o.runner),
 							h("dt", {}, "Order"), h("dd.mono", {}, hash.slice(0, 12)),
