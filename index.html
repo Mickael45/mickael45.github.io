@@ -5,7 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex, nofollow" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gSNbZs7UDEvE8xXB1gbIjIEYRYPhtgwlN8qq8eTQEU='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-lyf0yVFQRtZt6xVyPZ4P1fyZfTvLCKcfG9/trje8M9g='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 		<title>Sign an order</title>
 		<style>
 			:root {
@@ -153,6 +153,10 @@
 				"slots-up": { title: "Raise a slot", scope: "project", kind: "accelerator", what: "Raises one of this loop's slots to the value below. The next dispatch uses it." },
 				"machine-slots-down": { title: "Lower a machine slot", scope: "machine", kind: "brake", what: "Lowers this machine's cap across all its loops to the value below. Jobs already running are not stopped." },
 				"machine-slots-up": { title: "Raise a machine slot", scope: "machine", kind: "accelerator", what: "Raises this machine's cap across all its loops to the value below." },
+				"slots-set-down": { title: "Lower slots", scope: "project", kind: "brake", what: "Lowers each slot below on this loop to its new value. Jobs already running are not stopped." },
+				"slots-set": { title: "Set slots", scope: "project", kind: "accelerator", what: "Sets each slot below on this loop to its new value (up raises, down lowers). Jobs already running are not stopped." },
+				"machine-slots-set-down": { title: "Lower machine slots", scope: "machine", kind: "brake", what: "Lowers each of this machine's caps below to its new value. Jobs already running are not stopped." },
+				"machine-slots-set": { title: "Set machine slots", scope: "machine", kind: "accelerator", what: "Sets each of this machine's caps below to its new value (up raises, down lowers). Jobs already running are not stopped." },
 				lockdown: { title: "LOCKDOWN this machine", scope: "machine", kind: "brake", what: "Stops every remote order on this machine, from every key including this one, until someone runs ctl orders on at its own terminal. Use it if a device with a passkey is lost or stolen." },
 				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
 			};
@@ -255,7 +259,7 @@
 						h("dl", {},
 							h("dt", {}, "Machine"), h("dd.mono", {}, o.machine),
 							act.scope === "project" ? [h("dt", {}, "Loop"), h("dd.mono", {}, o.project ?? "-")] : null,
-							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k === "slot" ? "Slot" : k === "value" ? "New value" : k), h("dd.mono", {}, v)]),
+							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k === "slot" ? "Slot" : k === "set" ? "New values" : k === "value" ? "New value" : k), h("dd.mono", {}, k === "set" ? v.split(",").map((e) => e.replace(/^([a-z-]+)=([0-9]+):(up|down)$/, (_, s, n, d) => `${s} ${d === "up" ? "raised" : "lowered"} to ${n}`)).join(", ") : v)]),
 							h("dt", {}, "Valid"), h("dd", {}, `${when(o.iat)} to ${when(o.exp)} (${dur(o.exp - o.iat)})`),
 							h("dt", {}, "Runner id"), h("dd.mono", {}, o.runner),
 							h("dt", {}, "Order"), h("dd.mono", {}, hash.slice(0, 12)),
