@@ -5,7 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex, nofollow" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ibKML/aqnnfCMYDchL0eljdpOJsf6Q5a3TQlXPhOEh4='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qM+DDdCblkbK1/Nh+GM4NaqiBOijRukXnnx4TI5U6qE='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 		<title>Sign an order</title>
 		<style>
 			:root {
@@ -160,6 +160,7 @@
 				lockdown: { title: "LOCKDOWN this machine", scope: "machine", kind: "brake", what: "Stops every remote order on this machine, from every key including this one, until someone runs ctl orders on at its own terminal. Use it if a device with a passkey is lost or stolen." },
 				"close-pr": { title: "Close a PR", scope: "project", kind: "accelerator", what: "Closes this loop's PR below on GitHub. With Issue \"close\", the issue it was for is closed as completed too (the work was done elsewhere), so the issues it blocks can start. With \"keep\", the issue stays open and the loop takes it again from scratch. The PR's open questions are closed and it leaves the board." },
 				"answer-set": { title: "Answer several questions", scope: "project", kind: "accelerator", what: "Records each answer below on this loop's open question it names (question=answer), as ctl answer does at its terminal, one after the other: the next round acts on them." },
+				"answer-all": { title: "Answer questions", scope: "machine", kind: "accelerator", what: "Records each answer below on its loop's question, as ctl answer would at this machine's terminal. Each loop's next round acts on it." },
 				answer: { title: "Answer a question", scope: "project", kind: "accelerator", what: "Records the answer below on this loop's open question, as ctl answer does at its terminal: the next round acts on it. A question with fixed answers takes only one of them (or other: <text>)." },
 				"revoke-key": { title: "Revoke a key on this machine", scope: "machine", kind: "brake", what: "This machine stops trusting the key below; it then takes only stop, pause and lockdown until ctl orders arm at its terminal." },
 			};
@@ -233,6 +234,21 @@
 			const when = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 			const dur = (s) => (s < 120 ? `${s} seconds` : s < 7200 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
 
+			// answer-all's entries, one per line: loop, question, the answer (a typed one is ~ and its UTF-8 text in base64url)
+			const answerAllList = (v) =>
+				v.split(",").map((e) => {
+					const i = e.indexOf(":"), j = e.indexOf("=");
+					let a = e.slice(j + 1);
+					if (a.startsWith("~")) {
+						const b = unb64url(a.slice(1));
+						try {
+							a = `"${new TextDecoder("utf-8", { fatal: true }).decode(b)}"`;
+						} catch {
+							a = "(unreadable text: the runner refuses it)";
+						}
+					}
+					return h("div", {}, `${e.slice(0, i)} · ${e.slice(i + 1, j)} → ${a}`);
+				});
 			async function signFlow(b64) {
 				const bytes = unb64url(b64);
 				if (!bytes || bytes.length > 2048) return fail("The link holds no readable order.");
@@ -262,7 +278,7 @@
 						h("dl", {},
 							h("dt", {}, "Machine"), h("dd.mono", {}, o.machine),
 							act.scope === "project" ? [h("dt", {}, "Loop"), h("dd.mono", {}, o.project ?? "-")] : null,
-							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k === "slot" ? "Slot" : k === "set" ? (o.action === "answer-set" ? "Answers" : "New values") : k === "value" ? "New value" : k === "pr" ? "PR" : k === "issue" ? "Issue" : k === "id" ? "Question" : k === "text" ? "Answer" : k), h("dd.mono", {}, k === "set" ? v.split(",").map((e) => e.replace(/^([a-z-]+)=([0-9]+):(up|down)$/, (_, s, n, d) => `${s} ${d === "up" ? "raised" : "lowered"} to ${n}`)).join(", ") : v)]),
+							Object.entries(o.args).map(([k, v]) => [h("dt", {}, k === "key" ? "Key (SHA-256)" : k === "slot" ? "Slot" : k === "set" ? (o.action === "answer-set" || o.action === "answer-all" ? "Answers" : "New values") : k === "value" ? "New value" : k === "pr" ? "PR" : k === "issue" ? "Issue" : k === "id" ? "Question" : k === "text" ? "Answer" : k), h("dd.mono", {}, k === "set" && o.action === "answer-all" ? answerAllList(v) : k === "set" ? v.split(",").map((e) => e.replace(/^([a-z-]+)=([0-9]+):(up|down)$/, (_, s, n, d) => `${s} ${d === "up" ? "raised" : "lowered"} to ${n}`)).join(", ") : v)]),
 							h("dt", {}, "Valid"), h("dd", {}, `${when(o.iat)} to ${when(o.exp)} (${dur(o.exp - o.iat)})`),
 							h("dt", {}, "Runner id"), h("dd.mono", {}, o.runner),
 							h("dt", {}, "Order"), h("dd.mono", {}, hash.slice(0, 12)),
